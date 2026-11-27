@@ -1,0 +1,68 @@
+/* ==========================================================================
+   Bugatti W16 Mistral V2 · Warm Nocturnal Obsidian & Provençal Amber Palette
+   95% Architectural Monochrome (#080604 / #F4F1E9)
+   5% Silk Accents: Sunset Amber (#E8720C), Provençal Bronze (#C89B62), X-Ruby (#C82828)
+   ========================================================================== */
+
+@font-face {
+  font-family: 'BUGATTI Display';
+  src: url('../fonts/bugatti-display-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'BUGATTI Text';
+  src: url('../fonts/bugatti-text-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'BUGATTI Text';
+  src: url('../fonts/bugatti-text-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'BUGATTI Mono';
+  src: url('../fonts/bugatti-mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Dark Nocturnal Obsidian (Signature Mistral Atmosphere) */
+  --bg: #080604;
+  --bg-elev: #110E0B;
+  --ink: #F4F1E9;
+  --ink-dim: rgba(244, 241, 233, 0.72);
+  --ink-muted: rgba(244, 241, 233, 0.45);
+  --line: rgba(244, 241, 233, 0.13);
+  --line-strong: rgba(244, 241, 233, 0.30);
+
+  /* 5% Restrained Silk Accents */
+  --amber: #E8720C;
+  --bronze: #C89B62;
+  --ruby: #C82828;
+  --accent: var(--bronze);
+
+  /* Typography */
+  --font-display: 'BUGATTI Display', 'BUGATTI Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-body: 'BUGATTI Text', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-mono: 'BUGATTI Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  /* Layout Rhythm */
+  --wrap-max: 1320px;
+  --gutter: clamp(22px, 5vw, 80px);
+  --header-h: 68px;
+
+  /* Motion Curves */
+  --ease-cinema: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+}

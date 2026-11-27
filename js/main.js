@@ -1,500 +1,468 @@
-/* ============================================================
-   W16 MISTRAL — main.js
-   平滑滚动 / 风切画廊(斜向显现)/ 360° scrub / 四车谱系条 /
-   导航 / 菜单 / 进度 / 圆环数据 / 规格页签
-   性能:geometry 惰性缓存,滚动帧内零 reflow
-   ============================================================ */
+/* ==========================================================================
+   Bugatti W16 Mistral V2 · Main Orchestrator
+   Preloader, Header Scroll State, Deferred Video IO, Pointer-Drag 360° Orbit,
+   Diagonal Wind-Shear Stage, Sketch Light-Table, Sur Mesure Tabs, Specs Filter.
+   ========================================================================== */
+
 (function () {
   'use strict';
 
-  var doc = document, root = doc.documentElement, body = doc.body;
-  var IS_MOBILE = window.matchMedia('(max-width: 980px)').matches;
-  var REDUCED = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isEn = (document.documentElement.lang || '').toLowerCase().startsWith('en');
 
-  /* ---------- 全局滚动回调 ---------- */
-  var scrollFns = [];
-  function onScroll() {
-    for (var i = 0; i < scrollFns.length; i++) scrollFns[i]();
-  }
-  window.addEventListener('scroll', onScroll, { passive: true });
-
-  /* ---------- 工具 ---------- */
-  function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
-  function onReady(fn) {
-    if (doc.readyState !== 'loading') fn(); else doc.addEventListener('DOMContentLoaded', fn);
-  }
-
-  /* ---------- geometry 缓存 ---------- */
-  var geo = { totalH: 0, chapTops: [], scrubs: [], gals: [] };
-  function measure() {
-    geo.totalH = doc.documentElement.scrollHeight - window.innerHeight;
-    geo.scrubs = Array.prototype.map.call(doc.querySelectorAll('.scrub__track'), function (t) {
-      return { top: t.getBoundingClientRect().top + window.scrollY, h: t.offsetHeight };
-    });
-    geo.gals = Array.prototype.map.call(doc.querySelectorAll('.gallery'), function (g) {
-      return { top: g.getBoundingClientRect().top + window.scrollY, h: g.offsetHeight };
-    });
-    var breaks = Array.prototype.slice.call(doc.querySelectorAll('[data-chapter]'));
-    geo.chapTops = breaks.map(function (b) {
-      return b.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.4;
-    });
-  }
-  window.addEventListener('resize', function () { measure(); onScroll(); });
-  window.addEventListener('load', measure);
-  doc.addEventListener('load', function (e) {
-    if (e.target && e.target.tagName === 'IMG') measure();
-  }, true);
-
-  /* ---------- Hero 视差 + 入场 ---------- */
-  onReady(function () {
-    var hero = doc.querySelector('.hero');
-    if (!hero) return;
-    setTimeout(function () { hero.classList.add('is-in'); }, 60);
-    var px = hero.querySelector('.hero__parallax');
-    var hs = doc.querySelector('.hero__scroll');
-    scrollFns.push(function () {
-      var y = window.scrollY;
-      if (px && y < window.innerHeight * 1.4) {
-        px.style.transform = 'scale(1.12) translateY(' + (y * 0.2) + 'px)';
-      }
-      if (hs) hs.style.opacity = y > window.innerHeight * 0.5 ? '0' : '';
-    });
-  });
-
-  /* ---------- 滚动显现 ---------- */
-  onReady(function () {
-    var els = doc.querySelectorAll('.reveal');
-    if (!('IntersectionObserver' in window)) {
-      els.forEach(function (el) { el.classList.add('is-in'); });
+  /* ------------------------------------------------------------------------
+     1. Minimal Entrance Preloader
+     ------------------------------------------------------------------------ */
+  function initPreloader() {
+    const preloader = document.getElementById('preloader');
+    if (!preloader) return;
+    if (reducedMotion) {
+      preloader.remove();
       return;
     }
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (en.isIntersecting) { en.target.classList.add('is-in'); io.unobserve(en.target); }
+    requestAnimationFrame(() => preloader.classList.add('is-sweeping'));
+    const done = () => {
+      preloader.classList.add('is-done');
+      setTimeout(() => preloader.remove(), 600);
+    };
+    preloader.addEventListener('click', done, { once: true });
+    setTimeout(done, 460);
+  }
+
+  /* ------------------------------------------------------------------------
+     2. Minimal Floating Header Scroll Backdrop
+     ------------------------------------------------------------------------ */
+  function initHeader() {
+    const header = document.getElementById('siteHeader');
+    if (!header) return;
+    let ticking = false;
+    function updateHeader() {
+      header.classList.toggle('is-scrolled', window.scrollY > 40);
+    }
+    window.addEventListener('scroll', () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(() => {
+          updateHeader();
+          ticking = false;
+        });
+      }
+    }, { passive: true });
+    updateHeader();
+  }
+
+  /* ------------------------------------------------------------------------
+     3. Fullscreen Index Overlay & 4K Lightbox
+     ------------------------------------------------------------------------ */
+  function initOverlays() {
+    const menuBtn = document.getElementById('menuBtn');
+    const closeMenuBtn = document.getElementById('closeMenuBtn');
+    const overlay = document.getElementById('indexOverlay');
+    const navLinks = overlay ? Array.from(overlay.querySelectorAll('a[href^="#"]')) : [];
+
+    function setMenu(open) {
+      if (!overlay) return;
+      if (open) {
+        overlay.hidden = false;
+        requestAnimationFrame(() => overlay.classList.add('is-open'));
+        document.body.style.overflow = 'hidden';
+      } else {
+        overlay.classList.remove('is-open');
+        document.body.style.overflow = '';
+        setTimeout(() => {
+          if (!overlay.classList.contains('is-open')) overlay.hidden = true;
+        }, 360);
+      }
+      if (menuBtn) menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    if (menuBtn && overlay) {
+      menuBtn.addEventListener('click', () => setMenu(true));
+      if (closeMenuBtn) closeMenuBtn.addEventListener('click', () => setMenu(false));
+      overlay.addEventListener('click', e => {
+        if (e.target === overlay) setMenu(false);
       });
-    }, { rootMargin: '0px 0px -6% 0px', threshold: 0.1 });
-    els.forEach(function (el) { io.observe(el); });
-  });
+      navLinks.forEach(a => a.addEventListener('click', () => setMenu(false)));
+    }
 
-  /* ---------- 360° scrub(弹簧惯性) ---------- */
-  onReady(function () {
-    var tracks = Array.prototype.slice.call(doc.querySelectorAll('.scrub__track'));
-    if (!tracks.length) return;
+    const lightbox = document.getElementById('lightbox');
+    const lbImg = document.getElementById('lightboxImg');
+    const lbCap = document.getElementById('lightboxCap');
+    const lbClose = document.getElementById('lightboxClose');
 
-    var instances = tracks.map(function (track) {
-      var video = track.querySelector('.scrub__video');
-      var texts = Array.prototype.slice.call(track.querySelectorAll('.scrub__text'));
-      var degEl = track.querySelector('.scrub__deg b');
-      var meterBar = track.querySelector('.scrub__meter i');
-      var timeEl = track.querySelector('.scrub__prog b');
-      var dur = parseFloat(track.getAttribute('data-dur')) || 20;
-      var inst = {
-        track: track, video: video, texts: texts,
-        degEl: degEl, meterBar: meterBar, timeEl: timeEl,
-        dur: dur, videoReady: false, lastSec: -1, loaded: false, idx: -1,
-        curP: 0, vel: 0
-      };
-      if (video && !IS_MOBILE && 'IntersectionObserver' in window) {
-        var io = new IntersectionObserver(function (entries) {
-          if (entries.some(function (e) { return e.isIntersecting; }) && !inst.loaded) {
-            inst.loaded = true;
-            video.preload = 'auto';
-            video.load();
-          }
-        }, { rootMargin: '800px 0px' });
-        io.observe(track);
-      }
-      if (video && !IS_MOBILE && !inst.loaded) {
-        var preTimer = setTimeout(function () {
-          if (!inst.loaded) {
-            inst.loaded = true;
-            video.preload = 'auto';
-            video.load();
-          }
-        }, 2500);
-        inst.preTimer = preTimer;
-      }
-      if (video) {
-        video.addEventListener('loadedmetadata', function () {
-          video.pause();
-          video.currentTime = 0;
-        });
-        video.addEventListener('canplay', function () {
-          inst.videoReady = true;
-        });
-      }
-      return inst;
+    function openLightbox(src, alt, cap) {
+      if (!lightbox || !lbImg) return;
+      lbImg.src = src;
+      lbImg.alt = alt || '';
+      if (lbCap) lbCap.textContent = cap || '';
+      lightbox.hidden = false;
+      requestAnimationFrame(() => lightbox.classList.add('is-open'));
+      document.body.style.overflow = 'hidden';
+    }
+
+    function closeLightbox() {
+      if (!lightbox || lightbox.hidden) return;
+      lightbox.classList.remove('is-open');
+      document.body.style.overflow = '';
+      setTimeout(() => {
+        if (!lightbox.classList.contains('is-open')) lightbox.hidden = true;
+      }, 320);
+    }
+
+    document.addEventListener('click', e => {
+      const trigger = e.target.closest ? e.target.closest('[data-lightbox]') : null;
+      if (!trigger) return;
+      const src = trigger.getAttribute('data-lightbox-src');
+      if (!src) return;
+      openLightbox(
+        src,
+        trigger.getAttribute('data-lightbox-alt') || '',
+        trigger.getAttribute('data-lightbox-cap') || ''
+      );
     });
 
-    var lastT = performance.now();
-    function step() {
-      var now = performance.now();
-      var dt = Math.min((now - lastT) / 1000, 0.05);
-      lastT = now;
-      var vh = window.innerHeight;
-      var sy = window.scrollY;
-      instances.forEach(function (inst, n) {
-        var g = geo.scrubs[n];
-        if (!g) return;
-        var targetP = clamp01((sy - g.top) / (g.h - vh));
-        var diff = targetP - inst.curP;
-        inst.vel += diff * 90 * dt;
-        inst.vel *= Math.pow(0.85, dt * 60);
-        if (inst.vel * diff < 0) inst.vel = 0;
-        inst.curP += inst.vel * dt;
-        if (inst.curP < 0) { inst.curP = 0; inst.vel = 0; }
-        if (inst.curP > 1) { inst.curP = 1; inst.vel = 0; }
-        var p = inst.curP;
-        if (inst.video && inst.videoReady && !REDUCED) {
-          var t = p * inst.dur;
-          inst.track.__cssDebugP = p;
-          inst.track.__cssDebugT = t;
-          if (inst.video.readyState >= 2 && Math.abs(t - inst.video.currentTime) > 0.15) {
-            if (inst.video.fastSeek) inst.video.fastSeek(t);
-            else inst.video.currentTime = t;
+    if (lbClose) lbClose.addEventListener('click', closeLightbox);
+    if (lightbox) {
+      lightbox.addEventListener('click', e => {
+        if (e.target === lightbox) closeLightbox();
+      });
+    }
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        closeLightbox();
+        setMenu(false);
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------------
+     4. Scroll-Lit Manifesto, GPU Reveals & Clamped Parallax (No Count-Up!)
+     ------------------------------------------------------------------------ */
+  function initScrollChoreography() {
+    const lines = Array.from(document.querySelectorAll('.manifesto__line'));
+    const reveals = Array.from(document.querySelectorAll('.reveal-fade'));
+    const parallaxEls = Array.from(document.querySelectorAll('[data-parallax]'));
+
+    if (reducedMotion) {
+      lines.forEach(l => l.classList.add('is-lit'));
+      reveals.forEach(el => el.classList.add('is-in'));
+      return;
+    }
+
+    if (lines.length) {
+      const lineIO = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) entry.target.classList.add('is-lit');
+        });
+      }, { threshold: 0.45 });
+      lines.forEach(l => lineIO.observe(l));
+    }
+
+    if (reveals.length) {
+      const revIO = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-in');
+            revIO.unobserve(entry.target);
           }
-          var seg = t >= inst.dur * 2 / 3 ? 2 : (t >= inst.dur / 3 ? 1 : 0);
-          if (seg !== inst.lastSec) {
-            inst.lastSec = seg;
-            inst.texts.forEach(function (el, i) { el.classList.toggle('is-on', i === seg); });
+        });
+      }, { threshold: 0.12 });
+      reveals.forEach(el => revIO.observe(el));
+    }
+
+    if (parallaxEls.length) {
+      let pxTicking = false;
+      function updateParallax() {
+        const vh = window.innerHeight || 900;
+        parallaxEls.forEach(el => {
+          const r = el.getBoundingClientRect();
+          if (r.bottom < -120 || r.top > vh + 120) return;
+          const centerOffset = ((r.top + r.height * 0.5) - vh * 0.5) / vh;
+          const clamped = Math.max(-14, Math.min(14, centerOffset * -24));
+          el.style.setProperty('--px-y', `${clamped.toFixed(2)}px`);
+        });
+      }
+      window.addEventListener('scroll', () => {
+        if (!pxTicking) {
+          pxTicking = true;
+          requestAnimationFrame(() => {
+            updateParallax();
+            pxTicking = false;
+          });
+        }
+      }, { passive: true });
+      updateParallax();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     5. Deferred Video Playback (Avoids Chrome Range/networkidle Backpressure)
+     ------------------------------------------------------------------------ */
+  function initDeferredVideos() {
+    if (reducedMotion) return;
+    const videos = Array.from(document.querySelectorAll('video'));
+    if (!videos.length) return;
+
+    function register() {
+      const vidIO = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          const vid = entry.target;
+          if (vid.dataset.userPaused === 'true') return;
+          if (vid.closest('[hidden]')) {
+            vid.pause();
+            return;
           }
-          if (inst.degEl) inst.degEl.textContent = Math.round(p * 360);
-          if (inst.meterBar) inst.meterBar.style.transform = 'scaleX(' + p.toFixed(3) + ')';
-          if (inst.timeEl) {
-            var m = Math.floor(t / 60), s = Math.floor(t % 60);
-            inst.timeEl.textContent = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+          if (entry.isIntersecting) {
+            vid.play().catch(() => {});
+          } else {
+            vid.pause();
           }
-        } else if (!IS_MOBILE) {
-          var seg2 = p >= 2 / 3 ? 2 : (p >= 1 / 3 ? 1 : 0);
-          inst.texts.forEach(function (el, i) { el.classList.toggle('is-on', i === seg2); });
+        });
+      }, { threshold: 0.15 });
+      videos.forEach(v => vidIO.observe(v));
+    }
+
+    if (document.readyState === 'complete') {
+      setTimeout(register, 650);
+    } else {
+      window.addEventListener('load', () => setTimeout(register, 650), { once: true });
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     6. Direct-Drag 360° Orbit, Diagonal Wind-Shear Stage, Sketch, Sur Mesure
+     ------------------------------------------------------------------------ */
+  function initInteractions() {
+    // 6.1 Direct Pointer-Drag 360° Orbit Stage
+    const orbitStage = document.getElementById('orbitStage');
+    const orbitVideo = document.getElementById('orbitVideo');
+    const orbitDeg = document.getElementById('orbitDeg');
+    const orbitBar = document.getElementById('orbitBar');
+    const orbitTitle = document.getElementById('orbitTitle');
+    const orbitCopy = document.getElementById('orbitCopy');
+    const orbitToggleBtn = document.getElementById('orbitToggleBtn');
+
+    if (orbitStage && orbitVideo) {
+      const notesZh = [
+        ['普罗旺斯季风', '季风掠过普罗旺斯，预告季节更替，亦宣告 W16 敞篷收官。'],
+        ['十六缸敞篷绝唱', '自 Veyron 至 Chiron，主宰极速二十载的 8.0 升四涡轮 W16，在此卸去金属顶棚。'],
+        ['99 席当日售罄', '2022 年 8 月于 Pebble Beach 揭幕，净价五百万欧元，发布当日认购一空。']
+      ];
+      const notesEn = [
+        ['The Mistral Wind', 'Sweeping across Provence with force and freedom, the seasonal wind lends its name to the final W16 roadster.'],
+        ['The Final W16', 'Twenty years of quad-turbo sixteen-cylinder authority from Veyron to Chiron, stripped of its roof.'],
+        ['99 Cars Sold on Debut', 'Unveiled at Pebble Beach in August 2022 at €5 million net, all 99 build slots were spoken for the same day.']
+      ];
+      let lastSeg = 0;
+
+      function syncOrbitProgress(pct) {
+        const normPct = ((pct % 100) + 100) % 100;
+        const deg = Math.round((normPct / 100) * 360);
+        if (orbitDeg) orbitDeg.textContent = String(deg).padStart(3, '0') + '°';
+        if (orbitBar) orbitBar.style.setProperty('--orbit-pct', normPct.toFixed(1) + '%');
+
+        const seg = normPct >= 66 ? 2 : (normPct >= 33 ? 1 : 0);
+        if (seg !== lastSeg && orbitTitle && orbitCopy) {
+          lastSeg = seg;
+          const list = isEn ? notesEn : notesZh;
+          orbitTitle.textContent = list[seg][0];
+          orbitCopy.textContent = list[seg][1];
+        }
+      }
+
+      orbitVideo.addEventListener('timeupdate', () => {
+        if (!orbitVideo.duration || orbitStage.classList.contains('is-dragging')) return;
+        syncOrbitProgress((orbitVideo.currentTime / orbitVideo.duration) * 100);
+      });
+
+      let dragging = false;
+      let startX = 0;
+      let startPct = 0;
+
+      orbitStage.addEventListener('pointerdown', e => {
+        if (e.target.closest('button')) return;
+        dragging = true;
+        startX = e.clientX;
+        const dur = orbitVideo.duration || 20;
+        startPct = (orbitVideo.currentTime / dur) * 100;
+        orbitStage.classList.add('is-dragging');
+        orbitStage.setPointerCapture(e.pointerId);
+        orbitVideo.pause();
+        orbitVideo.dataset.userPaused = 'true';
+        if (orbitToggleBtn) {
+          orbitToggleBtn.classList.remove('is-active');
+          orbitToggleBtn.setAttribute('aria-pressed', 'false');
+          orbitToggleBtn.textContent = isEn ? 'Paused' : '已暂停';
         }
       });
-    }
-    scrollFns.push(step);
-    measure();
-    step();
-    var scrubRaf = null;
-    function loop() {
-      step();
-      scrubRaf = requestAnimationFrame(loop);
-    }
-    function onVis() {
-      if (doc.hidden && scrubRaf) { cancelAnimationFrame(scrubRaf); scrubRaf = null; }
-      else if (!doc.hidden && !scrubRaf) scrubRaf = requestAnimationFrame(loop);
-    }
-    doc.addEventListener('visibilitychange', onVis);
-    scrubRaf = requestAnimationFrame(loop);
-  });
 
-  /* ---------- 移动端 360°:静态海报 + 自动轮播 ---------- */
-  onReady(function () {
-    if (!IS_MOBILE) return;
-    var tracks = Array.prototype.slice.call(doc.querySelectorAll('.scrub__track'));
-    tracks.forEach(function (track) {
-      var texts = Array.prototype.slice.call(track.querySelectorAll('.scrub__text'));
-      var i = 0, timer = null;
-      function show(n) {
-        texts.forEach(function (el, k) { el.classList.toggle('is-on', k === n); });
-      }
-      show(0);
-      timer = setInterval(function () { i = (i + 1) % texts.length; show(i); }, 4200);
-      doc.addEventListener('visibilitychange', function () {
-        if (doc.hidden && timer) clearInterval(timer);
-        else if (!doc.hidden) timer = setInterval(function () { i = (i + 1) % texts.length; show(i); }, 4200);
+      orbitStage.addEventListener('pointermove', e => {
+        if (!dragging) return;
+        const deltaPct = ((e.clientX - startX) / Math.max(320, orbitStage.clientWidth)) * 100;
+        const nextPct = ((startPct + deltaPct) % 100 + 100) % 100;
+        syncOrbitProgress(nextPct);
+        if (orbitVideo.duration) {
+          orbitVideo.currentTime = (nextPct / 100) * orbitVideo.duration;
+        }
       });
-    });
-  });
 
-  /* ---------- 风切画廊(斜向显现,clip-path 平滑插值) ---------- */
-  onReady(function () {
-    var gals = Array.prototype.slice.call(doc.querySelectorAll('.gallery'));
-    if (!gals.length) return;
-
-    var instances = gals.map(function (g) {
-      var images = Array.prototype.slice.call(g.querySelectorAll('.g-image'));
-      return {
-        el: g,
-        texts: Array.prototype.slice.call(g.querySelectorAll('.g-text')),
-        images: images,
-        countEl: g.querySelector('.g-count b'),
-        // 风切进度:第 0 张恒为完成,其余从 0 开始
-        sweeps: images.map(function (_, k) { return k === 0 ? 80 : 0; }),
-        lastWritten: images.map(function () { return -1; }),
-        lastCount: -1
+      const endDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        orbitStage.classList.remove('is-dragging');
       };
-    });
+      orbitStage.addEventListener('pointerup', endDrag);
+      orbitStage.addEventListener('pointercancel', endDrag);
 
-    function clipOf(s) {
-      // 斜边风切:下缘领先 20 个百分点的平行四边形扫过
-      var top = Math.max(0, s - 20);
-      var bot = s;
-      return 'polygon(0 100%, ' + bot + '% 100%, ' + top + '% 0%, 0 0%)';
+      if (orbitToggleBtn) {
+        orbitToggleBtn.addEventListener('click', () => {
+          if (orbitVideo.paused) {
+            orbitVideo.dataset.userPaused = 'false';
+            orbitVideo.play().catch(() => {});
+            orbitToggleBtn.classList.add('is-active');
+            orbitToggleBtn.setAttribute('aria-pressed', 'true');
+            orbitToggleBtn.textContent = isEn ? 'Orbiting' : '旋转中';
+          } else {
+            orbitVideo.dataset.userPaused = 'true';
+            orbitVideo.pause();
+            orbitToggleBtn.classList.remove('is-active');
+            orbitToggleBtn.setAttribute('aria-pressed', 'false');
+            orbitToggleBtn.textContent = isEn ? 'Paused' : '已暂停';
+          }
+        });
+      }
     }
 
-    function update() {
-      var vh = window.innerHeight;
-      var S = vh * 1.3;
-      var sy = window.scrollY;
-      instances.forEach(function (inst, n) {
-        var g = geo.gals[n];
-        if (!g) return;
-        var top = g.top;
-        var done = 0;
-        inst.texts.forEach(function (t, i) {
-          var tTop = top + i * S;
-          var p = clamp01((sy - tTop) / S);
-          if (i === inst.texts.length - 1) {
-            p = clamp01((sy - (top + g.h - S)) / S);
+    // 6.2 Form 5-State Cinema Stage with Signature Diagonal Wind-Shear Sweep
+    const stageWrap = document.querySelector('[data-stage="form"]');
+    if (stageWrap) {
+      const tabs = Array.from(stageWrap.querySelectorAll('.stage-tab'));
+      const layers = Array.from(stageWrap.querySelectorAll('.cinema-stage__layer'));
+      const titleEl = stageWrap.querySelector('[data-stage-title]');
+      const copyEl = stageWrap.querySelector('[data-stage-copy]');
+      let prevLayer = layers.find(l => l.classList.contains('is-active')) || layers[0];
+
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const target = tab.getAttribute('data-target');
+          const nextLayer = layers.find(l => l.getAttribute('data-layer') === target);
+          if (!nextLayer || nextLayer === prevLayer) return;
+
+          tabs.forEach(t => {
+            const on = t === tab;
+            t.classList.toggle('is-active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+
+          layers.forEach(l => l.classList.remove('is-under', 'is-active'));
+          if (prevLayer) prevLayer.classList.add('is-under');
+          nextLayer.offsetWidth; // Reflow to trigger diagonal clip-path sweep cleanly
+          nextLayer.classList.add('is-active');
+          prevLayer = nextLayer;
+
+          if (titleEl && copyEl) {
+            titleEl.classList.add('is-swapping');
+            copyEl.classList.add('is-swapping');
+            setTimeout(() => {
+              titleEl.textContent = tab.getAttribute('data-title') || '';
+              copyEl.textContent = tab.getAttribute('data-copy') || '';
+              titleEl.classList.remove('is-swapping');
+              copyEl.classList.remove('is-swapping');
+            }, 160);
           }
-          if (p > 0.99) done++;
-          t.classList.toggle('is-on', p > 0.22 && p < 0.62);
-          var card = t.querySelector('.g-text__card');
-          if (card) card.classList.toggle('is-out', p > 0.62);
-          if (inst.images[i] && i > 0) {
-            // 文字上移消失的窗口 [62%, 100%] 内,风线斜向扫过显现
-            var pp = clamp01((p - 0.62) / 0.38);
-            var target = pp * 80;
-            inst.sweeps[i] += (target - inst.sweeps[i]) * 0.2;
-            var sv = inst.sweeps[i];
-            if (Math.abs(sv - inst.lastWritten[i]) > 0.3) {
-              inst.lastWritten[i] = sv;
-              inst.images[i].style.clipPath = clipOf(sv);
+        });
+      });
+    }
+
+    // 6.3 Sketch Light-Table
+    const sketchTabs = Array.from(document.querySelectorAll('.sketch-tab'));
+    const sketchStage = document.getElementById('sketchStage');
+    const sketchImg = document.getElementById('sketchImg');
+    const sketchTitle = document.getElementById('sketchTitle');
+    const sketchDesc = document.getElementById('sketchDesc');
+    if (sketchTabs.length && sketchStage && sketchImg) {
+      sketchTabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          sketchTabs.forEach(t => {
+            const on = t === tab;
+            t.classList.toggle('is-active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          const src = tab.getAttribute('data-src');
+          const alt = tab.getAttribute('data-alt') || '';
+          const title = tab.getAttribute('data-title') || '';
+          const desc = tab.getAttribute('data-desc') || '';
+          const cap = tab.getAttribute('data-cap') || title;
+
+          sketchImg.src = src;
+          sketchImg.alt = alt;
+          sketchStage.setAttribute('data-lightbox-src', src);
+          sketchStage.setAttribute('data-lightbox-alt', alt);
+          sketchStage.setAttribute('data-lightbox-cap', cap);
+          if (sketchTitle) sketchTitle.textContent = title;
+          if (sketchDesc) sketchDesc.textContent = desc;
+        });
+      });
+    }
+
+    // 6.4 Sur Mesure Commission Tabs (100vw Cinema Film Switcher)
+    const atelierTabs = Array.from(document.querySelectorAll('[data-atelier-tab]'));
+    const atelierPanels = Array.from(document.querySelectorAll('.atelier-panel'));
+    if (atelierTabs.length && atelierPanels.length) {
+      atelierTabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const targetId = 'panel-' + tab.getAttribute('data-atelier-tab');
+          atelierTabs.forEach(t => {
+            const on = t === tab;
+            t.classList.toggle('is-active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          atelierPanels.forEach(panel => {
+            const show = panel.id === targetId;
+            panel.hidden = !show;
+            const vid = panel.querySelector('video');
+            if (vid) {
+              if (show && !reducedMotion) vid.play().catch(() => {});
+              else vid.pause();
             }
-          }
+          });
         });
-        if (inst.countEl) {
-          var cn = Math.min(done + 1, inst.images.length);
-          if (cn !== inst.lastCount) {
-            inst.lastCount = cn;
-            inst.countEl.textContent = (cn < 10 ? '0' + cn : cn) + ' / ' +
-              (inst.images.length < 10 ? '0' + inst.images.length : inst.images.length);
-          }
-        }
       });
     }
-    scrollFns.push(update);
-    measure();
-    update();
-  });
 
-  /* ---------- 顶栏:章节标签 + 进度条 ---------- */
-  onReady(function () {
-    var nowEl = doc.getElementById('navNow');
-    var barEl = doc.getElementById('navBar');
-    var breaks = Array.prototype.slice.call(doc.querySelectorAll('[data-chapter]'));
-    if (!breaks.length) return;
-
-    function update() {
-      var sy = window.scrollY;
-      if (barEl) barEl.style.width = (clamp01(sy / Math.max(1, geo.totalH)) * 100).toFixed(2) + '%';
-      if (nowEl) {
-        var cur = 0;
-        for (var i = 0; i < geo.chapTops.length; i++) {
-          if (sy >= geo.chapTops[i]) cur = i;
-        }
-        var b = breaks[cur];
-        if (b) {
-          var t = b.querySelector('.chapter-break__no');
-          var h = b.querySelector('h2');
-          nowEl.textContent = (t ? t.textContent.trim() : '') + ' · ' +
-            (h ? h.childNodes[0].textContent.trim() : '');
-        }
-      }
+    // 6.5 Specifications Filter Ledger
+    const specTabs = Array.from(document.querySelectorAll('[data-spec-cat]'));
+    const specRows = Array.from(document.querySelectorAll('#specLedger .ledger-item'));
+    if (specTabs.length && specRows.length) {
+      specTabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const cat = tab.getAttribute('data-spec-cat');
+          specTabs.forEach(t => {
+            const on = t === tab;
+            t.classList.toggle('is-active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          specRows.forEach(row => {
+            row.hidden = !(cat === 'all' || row.getAttribute('data-cat') === cat);
+          });
+        });
+      });
     }
-    scrollFns.push(update);
-    measure();
-    update();
-  });
-
-  /* ---------- 导航栏:首屏隐藏,滚动后出现 ---------- */
-  onReady(function () {
-    var nav = doc.getElementById('nav');
-    function update() {
-      var y = window.scrollY;
-      var hero = doc.querySelector('.hero');
-      var heroH = hero ? hero.offsetHeight : window.innerHeight;
-      if (nav) {
-        nav.classList.toggle('is-hero', y < heroH - 40);
-        nav.classList.toggle('is-solid', y > heroH - 40);
-      }
-    }
-    scrollFns.push(update);
-    update();
-  });
-
-  /* ---------- 锚点平滑滚动 ---------- */
-  onReady(function () {
-    doc.addEventListener('click', function (e) {
-      var a = e.target.closest('a[href^="#"]');
-      if (!a) return;
-      var id = a.getAttribute('href').slice(1);
-      var el = id ? doc.getElementById(id) : null;
-      if (!el) return;
-      e.preventDefault();
-      var y = el.getBoundingClientRect().top + window.scrollY;
-      closeMenu();
-      window.scrollTo({ top: y - 8, behavior: 'smooth' });
-    });
-  });
-
-  /* ---------- 章节菜单 ---------- */
-  function closeMenu() {
-    var overlay = doc.getElementById('menuOverlay');
-    var btn = doc.getElementById('menuBtn');
-    if (overlay) overlay.classList.remove('is-open');
-    if (btn) btn.setAttribute('aria-expanded', 'false');
-    if (body) body.style.overflow = '';
   }
 
-  onReady(function () {
-    var overlay = doc.getElementById('menuOverlay');
-    var btn = doc.getElementById('menuBtn');
-    if (!overlay || !btn) return;
-    btn.addEventListener('click', function () {
-      var open = overlay.classList.toggle('is-open');
-      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      body.style.overflow = open ? 'hidden' : '';
-    });
-    overlay.addEventListener('click', function (e) {
-      if (e.target === overlay) closeMenu();
-    });
-    doc.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeMenu();
-    });
-  });
+  function boot() {
+    initPreloader();
+    initHeader();
+    initOverlays();
+    initScrollChoreography();
+    initDeferredVideos();
+    initInteractions();
+  }
 
-  /* ---------- 滚动进度表盘 ---------- */
-  onReady(function () {
-    var gauge = doc.getElementById('scrollGauge');
-    if (!gauge) return;
-    var bar = gauge.querySelector('.sg__bar');
-    var num = gauge.querySelector('.sg__num');
-    var CIRC = 119.4;
-    function update() {
-      var p = clamp01(window.scrollY / Math.max(1, geo.totalH));
-      gauge.classList.toggle('is-on', p > 0.02);
-      bar.style.strokeDashoffset = (CIRC * (1 - p)).toFixed(1);
-      num.textContent = String(Math.round(p * 100)).padStart(2, '0');
-    }
-    scrollFns.push(update);
-    measure();
-    update();
-  });
-
-  /* ---------- 规格 tabs ---------- */
-  onReady(function () {
-    var tabs = doc.querySelectorAll('.specs-tabs');
-    tabs.forEach(function (wrap) {
-      var btns = Array.prototype.slice.call(wrap.querySelectorAll('.specs-tabs__btn'));
-      var panels = Array.prototype.slice.call(wrap.querySelectorAll('.specs-tabs__panel'));
-      btns.forEach(function (b) {
-        b.addEventListener('click', function () {
-          btns.forEach(function (x) { x.classList.remove('is-on'); });
-          panels.forEach(function (p) { p.classList.remove('is-on'); });
-          b.classList.add('is-on');
-          var pn = wrap.querySelector('.specs-tabs__panel[data-panel="' + b.getAttribute('data-tab') + '"]');
-          if (pn) pn.classList.add('is-on');
-        });
-      });
-    });
-  });
-
-  /* ---------- 视频:进入视口播放/离开暂停 ---------- */
-  onReady(function () {
-    var vids = Array.prototype.slice.call(doc.querySelectorAll('video[data-autoview]'));
-    if (!vids.length || !('IntersectionObserver' in window)) return;
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        var v = en.target;
-        if (en.isIntersecting) {
-          var pr = v.play();
-          if (pr && pr.catch) pr.catch(function () {});
-        } else {
-          v.pause();
-        }
-      });
-    }, { threshold: 0.2 });
-    vids.forEach(function (v) { io.observe(v); });
-  });
-
-  /* ---------- 圆环数据(gauges) ---------- */
-  onReady(function () {
-    var gauges = Array.prototype.slice.call(doc.querySelectorAll('.gauge'));
-    if (!gauges.length) return;
-    var CIRC = 527.8;
-    gauges.forEach(function (g) {
-      var val = parseFloat(g.getAttribute('data-gauge')) || 0;
-      var max = parseFloat(g.getAttribute('data-max')) || 100;
-      var ratio = Math.min(val / max, 1);
-      g.style.setProperty('--gauge-off', (CIRC * (1 - ratio)).toFixed(1));
-    });
-    if (!('IntersectionObserver' in window)) {
-      gauges.forEach(function (g) { g.classList.add('is-on'); });
-      return;
-    }
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (!en.isIntersecting) return;
-        var g = en.target;
-        g.classList.add('is-on');
-        var num = g.querySelector('b');
-        if (num) {
-          var target = parseFloat(g.getAttribute('data-gauge')) || 0;
-          var dec = parseInt(g.getAttribute('data-decimals') || '0', 10);
-          var unit = g.getAttribute('data-unit') || '';
-          var t0 = performance.now();
-          var D = 2200;
-          function tick(t) {
-            var k = Math.min((t - t0) / D, 1);
-            var e = 1 - Math.pow(2, -10 * k);
-            var v = target * e;
-            num.innerHTML = v.toFixed(dec) + (unit ? '<em style="font-style:normal;color:var(--accent-soft);font-size:.55em;margin-left:4px;">' + unit + '</em>' : '');
-            if (k < 1) requestAnimationFrame(tick);
-          }
-          requestAnimationFrame(tick);
-        }
-        io.unobserve(g);
-      });
-    }, { threshold: 0.3 });
-    gauges.forEach(function (g) { io.observe(g); });
-  });
-
-  /* ---------- 四车谱系条:进入视口逐项显现 + 速度数字滚动 ---------- */
-  onReady(function () {
-    var items = Array.prototype.slice.call(doc.querySelectorAll('.lineage__item'));
-    if (!items.length) return;
-    items.forEach(function (it) {
-      var spd = it.querySelector('[data-speed]');
-      if (spd) {
-        var target = parseFloat(spd.getAttribute('data-speed'));
-        var dec = parseInt(spd.getAttribute('data-decimals') || '0', 10);
-        var suffix = spd.getAttribute('data-suffix') || '';
-        var t0 = 0, raf = null;
-        function tick(t) {
-          if (!t0) t0 = t;
-          var k = Math.min((t - t0) / 1800, 1);
-          var e = 1 - Math.pow(2, -10 * k);
-          spd.textContent = (target * e).toFixed(dec) + suffix;
-          if (k < 1) raf = requestAnimationFrame(tick);
-        }
-        spd._start = function () { if (!raf) raf = requestAnimationFrame(tick); };
-      }
-    });
-    if (!('IntersectionObserver' in window)) {
-      items.forEach(function (it) { it.classList.add('is-in'); });
-      return;
-    }
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (en) {
-        if (!en.isIntersecting) return;
-        var it = en.target;
-        it.classList.add('is-in');
-        var spd = it.querySelector('[data-speed]');
-        if (spd && spd._start) spd._start();
-        io.unobserve(it);
-      });
-    }, { threshold: 0.4 });
-    items.forEach(function (it) { io.observe(it); });
-  });
-
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
 })();
